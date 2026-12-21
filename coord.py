@@ -8,6 +8,7 @@ import time
 
 TTL = 20 * 60
 MISSING = "-"
+DIRECTORY = "<dir>"
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS turns(sid TEXT PRIMARY KEY, tid TEXT, started REAL);
 CREATE TABLE IF NOT EXISTS tasks(
@@ -52,6 +53,12 @@ def digest(p):
             return hashlib.file_digest(stream, "sha256").hexdigest()
     except FileNotFoundError:
         return MISSING
+    except (IsADirectoryError, PermissionError):
+        # A missing path can become a directory after reservation. Windows
+        # reports EACCES for opening directories. Track the path, not its tree.
+        if os.path.isdir(p):
+            return DIRECTORY
+        raise
 
 def group(p):
     # Reserve Unity sidecars as one logical resource, including folder meta files.

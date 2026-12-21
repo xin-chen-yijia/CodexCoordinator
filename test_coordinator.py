@@ -89,6 +89,35 @@ class Cases(unittest.TestCase):
         self.x.write_bytes(b"v3")
         self.assertTrue(coord.out_of_date(self.db,1))
 
+    def test_directory_after_reservation(self):
+        folder = self.root / "gm-build"
+        self.call("PreToolUse", name=folder.name)
+        self.call("PreToolUse")
+        folder.mkdir()
+        self.x.write_bytes(b"changed")
+        self.call("Stop")
+        self.assertEqual(coord.task(self.db, 1)["state"], "pending")
+        self.assertEqual({e["digest"] for e in coord.changed_files(self.db, 1)},
+                         {coord.DIRECTORY, coord.digest(self.x)})
+        self.assertFalse(coord.out_of_date(self.db, 1))
+        self.assertFalse(self.db.execute("SELECT 1 FROM leases WHERE task=1").fetchone())
+
+    def test_directory_expiry_does_not_block_other_projects(self):
+        folder = self.root / "gm-build"
+        coord.reserve(self.db, "a", "1", [folder])
+        folder.mkdir()
+        self.db.execute("UPDATE leases SET until=0")
+        other = repo(self.home / "other")
+        self.assertTrue(coord.reserve(self.db, "b", "2", [other / "x.cs"]))
+        self.assertEqual(coord.task(self.db, 1)["state"], "expired")
+        self.assertFalse(self.db.execute("SELECT 1 FROM leases WHERE task=1").fetchone())
+
+    def test_file_permission_error_propagates(self):
+        from unittest.mock import patch
+        with patch("builtins.open", side_effect=PermissionError):
+            with self.assertRaises(PermissionError):
+                coord.digest(self.x)
+
     def test_expiry(self):
         coord.reserve(self.db,"a","1",[self.x])
         self.x.write_bytes(b"v1")
